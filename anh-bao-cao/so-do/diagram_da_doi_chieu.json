@@ -1,0 +1,568 @@
+{
+  "version": 1,
+  "author": "Lucvanlia",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-breadboard",
+      "id": "bb1",
+      "top": -358.2,
+      "left": -189.2,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-esp32-devkit-v1",
+      "id": "esp",
+      "top": -364.8,
+      "left": -494.36,
+      "rotate": 270,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-pir-motion-sensor",
+      "id": "pir1",
+      "top": -399.2,
+      "left": 50.22,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "sonar1",
+      "top": -392.1,
+      "left": 216.7,
+      "attrs": {
+        "distance": "80"
+      }
+    },
+    {
+      "type": "wokwi-lcd1602",
+      "id": "lcd1",
+      "top": -646.4,
+      "left": 5.6,
+      "attrs": {
+        "pins": "i2c"
+      }
+    },
+    {
+      "type": "wokwi-servo",
+      "id": "servo1",
+      "top": 26.8,
+      "left": 566.4,
+      "attrs": {
+        "hornColor": "blue"
+      }
+    },
+    {
+      "type": "wokwi-buzzer",
+      "id": "bz1",
+      "top": -12.3,
+      "left": -91.5,
+      "rotate": 90,
+      "attrs": {
+        "volume": "0.1"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_alarm",
+      "top": -349.2,
+      "left": -121,
+      "attrs": {
+        "color": "red",
+        "label": "DO / GPIO32 / LOW = ON"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_armed",
+      "top": -349.2,
+      "left": -73,
+      "attrs": {
+        "color": "green",
+        "label": "XANH / GPIO33 / CUA MO"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_alarm",
+      "top": -408.85,
+      "left": -374.4,
+      "attrs": {
+        "resistance": "220",
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_armed",
+      "top": -447.25,
+      "left": -374.4,
+      "attrs": {
+        "resistance": "220",
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_div1",
+      "top": -226.15,
+      "left": 344.2,
+      "rotate": 180,
+      "attrs": {
+        "resistance": "1000"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_div2",
+      "top": -140.05,
+      "left": 211.2,
+      "attrs": {
+        "resistance": "2000",
+        "value": "2000"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_exit",
+      "top": -90,
+      "left": -350,
+      "attrs": {
+        "color": "green",
+        "label": "EXIT (MO CUA)"
+      }
+    },
+    {
+      "type": "wokwi-slide-switch",
+      "id": "sw_arm",
+      "top": 20,
+      "left": -270,
+      "attrs": {
+        "value": "1",
+        "label": "ARM (LOW) / DISARM"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "esp:TX0",
+      "$serialMonitor:RX",
+      "",
+      []
+    ],
+    [
+      "esp:RX0",
+      "$serialMonitor:TX",
+      "",
+      []
+    ],
+    [
+      "esp:3V3",
+      "bb1:bp.1",
+      "red",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:GND.1",
+      "bb1:bn.1",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:VIN",
+      "bb1:tp.1",
+      "red",
+      [
+        "v-1.29",
+        "h116.86",
+        "v-134.4"
+      ]
+    ],
+    [
+      "esp:GND.2",
+      "bb1:tn.1",
+      "black",
+      [
+        "v-29.94",
+        "h260.86",
+        "v0.1"
+      ]
+    ],
+    [
+      "led_alarm:C",
+      "esp:D32",
+      "red",
+      [
+        "v20",
+        "h-440"
+      ]
+    ],
+    [
+      "led_armed:C",
+      "esp:D33",
+      "green",
+      [
+        "v35",
+        "h-470"
+      ]
+    ],
+    [
+      "esp:3V3",
+      "r_alarm:1",
+      "gold",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "r_alarm:2",
+      "led_alarm:A",
+      "gold",
+      [
+        "h27.6",
+        "v144",
+        "h192"
+      ]
+    ],
+    [
+      "esp:3V3",
+      "r_armed:1",
+      "green",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "r_armed:2",
+      "led_armed:A",
+      "green",
+      [
+        "v0",
+        "h56.4",
+        "v192",
+        "h211.2"
+      ]
+    ],
+    [
+      "pir1:OUT",
+      "esp:D13",
+      "green",
+      [
+        "v115.2",
+        "h-595.34"
+      ]
+    ],
+    [
+      "pir1:VCC",
+      "bb1:tp.11",
+      "red",
+      [
+        "v9.6",
+        "h-114.4"
+      ]
+    ],
+    [
+      "pir1:GND",
+      "bb1:tn.30",
+      "black",
+      [
+        "v9.6",
+        "h76.54",
+        "v-38.3"
+      ]
+    ],
+    [
+      "sonar1:VCC",
+      "bb1:tp.31",
+      "red",
+      [
+        "h-86.4",
+        "v-48.3"
+      ]
+    ],
+    [
+      "sonar1:GND",
+      "bb1:tn.49",
+      "black",
+      [
+        "h85.2",
+        "v-38.3"
+      ]
+    ],
+    [
+      "esp:D5",
+      "sonar1:TRIG",
+      "blue",
+      [
+        "v-183.54",
+        "h904.06",
+        "v230.4",
+        "h-172.4"
+      ]
+    ],
+    [
+      "sonar1:ECHO",
+      "r_div1:2",
+      "green",
+      [
+        "h-37.2",
+        "v-76.8"
+      ]
+    ],
+    [
+      "r_div1:1",
+      "r_div2:2",
+      "green",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "r_div2:1",
+      "bb1:bn.31",
+      "green",
+      [
+        "h-9.6",
+        "v-27.5"
+      ]
+    ],
+    [
+      "esp:D18",
+      "r_div1:1",
+      "cyan",
+      [
+        "v-164.34",
+        "h884.86",
+        "v249.6"
+      ]
+    ],
+    [
+      "lcd1:SDA",
+      "esp:D21",
+      "green",
+      [
+        "v0.2",
+        "h-481.66"
+      ]
+    ],
+    [
+      "esp:D22",
+      "lcd1:SCL",
+      "gold",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "lcd1:GND",
+      "bb1:tn.2",
+      "black",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "lcd1:VCC",
+      "bb1:tp.4",
+      "red",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "esp:D19",
+      "servo1:PWM",
+      "orange",
+      [
+        "v-145.14",
+        "h942.46",
+        "v547"
+      ]
+    ],
+    [
+      "servo1:GND",
+      "bb1:tn.29",
+      "black",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "esp:D23",
+      "bz1:2",
+      "red",
+      [
+        "v-20.34",
+        "h-55.94",
+        "v355.2",
+        "h470.4"
+      ]
+    ],
+    [
+      "bz1:1",
+      "bb1:bn.3",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:D27",
+      "btn_exit:1.l",
+      "green",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "btn_exit:2.l",
+      "bb1:bn.10",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "pir1:VCC",
+      "bb1:27t.a",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "pir1:OUT",
+      "bb1:28t.a",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "pir1:GND",
+      "bb1:29t.a",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "sonar1:VCC",
+      "bb1:48t.b",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "sonar1:TRIG",
+      "bb1:49t.b",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "sonar1:ECHO",
+      "bb1:50t.b",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "sonar1:GND",
+      "bb1:51t.b",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "led_alarm:A",
+      "bb1:8t.a",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "led_alarm:C",
+      "bb1:7t.a",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "led_armed:A",
+      "bb1:13t.a",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "led_armed:C",
+      "bb1:12t.a",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "r_div1:1",
+      "bb1:60b.h",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "r_div1:2",
+      "bb1:54b.h",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "esp:VIN",
+      "servo1:V+",
+      "red",
+      [
+        "h-20",
+        "v520"
+      ]
+    ],
+    [
+      "esp:D26",
+      "sw_arm:2",
+      "purple",
+      [
+        "v80"
+      ]
+    ],
+    [
+      "sw_arm:1",
+      "bb1:bn.10",
+      "black",
+      [
+        "v-30"
+      ]
+    ],
+    [
+      "bb1:bn.1",
+      "bb1:tn.1",
+      "black",
+      [
+        "h-30"
+      ]
+    ]
+  ],
+  "dependencies": {}
+}

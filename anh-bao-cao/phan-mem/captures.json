@@ -1,0 +1,65 @@
+[
+  {
+    "name": "WEB-02_tong_quan_online",
+    "note": "Dashboard hiển thị Online, DISARM, chốt khóa, 14,9 cm, ngưỡng 50 cm; chỉ đọc trạng thái.",
+    "width": 2560,
+    "height": 1392,
+    "captured": "2026-12-11T09:35:58.046Z"
+  },
+  {
+    "name": "WEB-05_06_cau_hinh_nguong_va_lich",
+    "note": "Ngưỡng 50 cm; telemetry 1000 ms; lịch bật, ARM 20:48 và DISARM 20:49. Chỉ mở xem, không lưu; chưa kiểm thử áp dụng hay thực thi lịch.",
+    "width": 2560,
+    "height": 1392,
+    "captured": "2026-12-11T09:36:06.496Z"
+  },
+  {
+    "name": "WEB-07_nhat_ky_su_co",
+    "note": "100 sự cố đã lưu, bộ lọc, histogram 24 giờ, các sự kiện PIR+SONAR ngày 11/12/2026. Dữ liệu lịch sử.",
+    "width": 2560,
+    "height": 1392,
+    "captured": "2026-12-11T09:36:20.184Z"
+  },
+  {
+    "name": "WEB-09_nhat_ky_thao_tac_lich_su",
+    "note": "Nhật ký 50 thao tác đã lưu: đăng nhập, silence, ARM, DISARM, unlock; không gửi lệnh mới. Chỉ chứng minh yêu cầu đã ghi.",
+    "width": 2560,
+    "height": 1392,
+    "captured": "2026-12-11T09:36:48.106Z"
+  },
+  {
+    "name": "WEB-08_bao_cao_dang_tai",
+    "note": "Báo cáo theo ngày 05–11/12/2026 dừng ở Đang tải; số 0 là trạng thái chờ, không phải kết quả kiểm thử.",
+    "width": 2560,
+    "height": 1392,
+    "captured": "2026-12-11T09:37:08.281Z"
+  },
+  {
+    "name": "WEB-01_hop_dang_nhap",
+    "note": "Hộp đăng nhập mở ở cửa sổ riêng, chỉ có placeholder; không nhập hay gửi thông tin xác thực.",
+    "width": 2560,
+    "height": 1392,
+    "captured": "2026-12-11T09:37:46.855Z"
+  },
+  {
+    "name": "AZ-04_backup_upload_thanh_cong",
+    "note": "Workflow backup-alerts #25 tại commit 401d3a2; job backup thành công; log Successfully backed up backup_20261211_090001.json to Azure Blob Storage. Lần chạy 15:59 ngày 11/12/2026 UTC+7, URL run 48749892649.",
+    "width": 2560,
+    "height": 1392,
+    "captured": "2026-12-11T09:39:21.775Z"
+  },
+  {
+    "name": "AZ-02_run_history_so_do_thanh_cong",
+    "note": "Logic App logic-chongtrom-alert, lượt 11/12/2026 16:38:22, duration 897 ms; HTTP trigger Succeeded, Gmail Send email (V2) Succeeded (0,5 s). Chỉ xem, không resubmit.",
+    "width": 2560,
+    "height": 1392,
+    "captured": "2026-12-11T09:41:09.683Z"
+  },
+  {
+    "name": "AZ-01_logic_app_designer",
+    "note": "Designer logic-chongtrom-alert: When an HTTP request is received → Gmail Send email (V2). Chỉ xem, không sửa, lưu hay chạy workflow.",
+    "width": 2560,
+    "height": 1392,
+    "captured": "2026-12-11T09:42:19.547Z"
+  }
+]
