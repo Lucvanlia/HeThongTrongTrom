@@ -1,4 +1,6 @@
 # BÁO CÁO TOÀN DIỆN KIẾN TRÚC HỆ THỐNG IOT HYBRID CLOUD
+
+> Cập nhật firmware 11/12/2026 (commit `401d3a2`): ESP32 đã POST trực tiếp tới Azure Logic App để gửi email và tích hợp Telegram nhận cảnh báo/điều khiển. Xem [ghi chú triển khai](GHI_CHU_TRIEN_KHAI_AZURE.md) và [sổ tay use case UC23–UC28](SO_TAY_USE_CASE.md). Các mô tả Azure IoT Hub bên dưới cần phân biệt với luồng Firebase/HTTP/Telegram hiện hành. Chưa xác nhận chạy thử trên dịch vụ thật.
 ## Hệ Thống Báo Động Chống Trộm Thông Minh (ESP32 Dual-Core • Firebase Realtime • Microsoft Azure)
 
 > **Mục đích tài liệu:** Báo cáo chi tiết toàn diện từ cấu hình, cách vận hành API, luồng dữ liệu, phân quyền bảo mật đến quy trình triển khai của bộ đôi nền tảng **Google Firebase** (Hot Path & Web Dashboard) và **Microsoft Azure** (Cold Storage & Automated Nightly Backup qua GitHub Actions).

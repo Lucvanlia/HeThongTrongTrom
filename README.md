@@ -1,5 +1,7 @@
 # HeThongTrongTrom - Hệ Thống Báo Động & Chống Trộm Thông Minh (ESP32 + Microsoft Azure IoT)
 
+> Cập nhật firmware 11/12/2026 (commit `401d3a2`): ESP32 đã POST trực tiếp tới Azure Logic App để gửi email và tích hợp Telegram nhận cảnh báo/điều khiển. Xem [ghi chú triển khai](GHI_CHU_TRIEN_KHAI_AZURE.md) và [sổ tay use case UC23–UC28](SO_TAY_USE_CASE.md). Các mô tả Azure IoT Hub bên dưới cần phân biệt với luồng Firebase/HTTP/Telegram hiện hành. Chưa xác nhận chạy thử trên dịch vụ thật.
+
 Dự án nghiên cứu và triển khai **Hệ thống IoT Giám sát, Báo động & Chống trộm thông minh** hoạt động theo thời gian thực (Realtime), kết hợp giữa phần cứng vi điều khiển **ESP32** và hệ sinh thái điện toán đám mây **Microsoft Azure**.
 
 ---

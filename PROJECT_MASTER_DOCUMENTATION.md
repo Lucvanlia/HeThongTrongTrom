@@ -1,5 +1,7 @@
 # HỆ THỐNG AN NINH & BÁO ĐỘNG ĐỘT NHẬP THÔNG MINH IOT (ESP32 DUAL-CORE & CLOUD REALTIME)
 
+> Cập nhật firmware 11/12/2026 (commit `401d3a2`): ESP32 đã POST trực tiếp tới Azure Logic App để gửi email và tích hợp Telegram nhận cảnh báo/điều khiển. Xem [ghi chú triển khai](GHI_CHU_TRIEN_KHAI_AZURE.md) và [sổ tay use case UC23–UC28](SO_TAY_USE_CASE.md). Các mô tả Azure IoT Hub bên dưới cần phân biệt với luồng Firebase/HTTP/Telegram hiện hành. Chưa xác nhận chạy thử trên dịch vụ thật.
+
 > **Tài Liệu Tổng Hợp Kiến Trúc Hệ Thống, Tổ Chức Dữ Liệu & Toàn Bộ Mã Nguồn Dự Án**  
 > *Được chuẩn hóa theo kiến trúc FreeRTOS Dual-Core, Firebase Realtime Database, Cloud Cold-Path và React 19 Zero-Jitter Dashboard.*
 
