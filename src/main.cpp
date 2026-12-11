@@ -31,8 +31,12 @@ struct SharedState {
 };
 
 struct AlertEvent {
-    char  sensor[16];                     // Đủ dung lượng chứa "PIR+SONAR" (10 bytes) không bị cắt ngắn
+    char  eventType[16];                  // "TOO_CLOSE" | "PASSBY"
+    char  sensor[16];                     // "PIR+SONAR" | "PIR"
     float distanceCm;
+    bool  armed;
+    bool  doorLocked;
+    bool  pushFirebase;                   // true = ghi vào /security/alerts (đột nhập), false = chỉ gửi email
 };
 
 static SharedState        g;
@@ -140,8 +144,10 @@ static void setArmed(bool armed) {
 static void silenceAlarm() {
     portENTER_CRITICAL(&gMux);
     g.alarm = false;
+    // Tạm hoãn 10s sau khi tắt còi để không bị cảm biến kích hoạt hú lại ngay sau 200ms
+    g.exitDelayUntilMs = millis() + Config::EXIT_DELAY_MS;
     portEXIT_CRITICAL(&gMux);
-    Serial.println("[SYSTEM] Da tat coi bao dong");
+    Serial.println("[SYSTEM] Da tat coi bao dong (tam hoan bao dong 10s)");
 }
 
 static void setThreshold(uint16_t thr) {
@@ -159,18 +165,44 @@ static void setThreshold(uint16_t thr) {
 // ============================================================================
 // 3. CORE 1: TÁC VỤ CẢM BIẾN & LOGIC CỬA TỰ ĐỘNG / BÁO ĐỘNG (Priority 2)
 // Hoạt động 100% NON-BLOCKING theo chu kỳ 200ms
+// Dùng ngắt phần cứng (Hardware ISR) đo ECHO để không bị Task LCD (Priority 3) chiếm CPU làm rớt xung!
 // ============================================================================
+static volatile int64_t gEchoStartUs    = 0;
+static volatile int64_t gEchoDurationUs = 0;
+static volatile bool    gEchoDone       = false;
+
+static void IRAM_ATTR onEchoChange() {
+    if (digitalRead(Config::PIN_US_ECHO) == HIGH) {
+        gEchoStartUs = esp_timer_get_time();
+    } else if (gEchoStartUs > 0) {
+        gEchoDurationUs = esp_timer_get_time() - gEchoStartUs;
+        gEchoStartUs = 0;
+        gEchoDone = true;
+    }
+}
+
 static float readDistanceCm() {
+    gEchoDone       = false;
+    gEchoStartUs    = 0;
+    gEchoDurationUs = 0;
+
     digitalWrite(Config::PIN_US_TRIG, LOW);
     delayMicroseconds(2);
     digitalWrite(Config::PIN_US_TRIG, HIGH);
     delayMicroseconds(10);
     digitalWrite(Config::PIN_US_TRIG, LOW);
 
-    // Timeout 25000µs (~4 mét)
-    const unsigned long durationUs = pulseIn(Config::PIN_US_ECHO, HIGH, 25000UL);
-    if (durationUs == 0) return -1.0f;
-    return (float)durationUs * 0.0343f / 2.0f;
+    // Chờ ngắt phần cứng bắt đủ cạnh lên/xuống (tối đa 25ms), nhường CPU mượt mà
+    const int64_t t0 = esp_timer_get_time();
+    while (!gEchoDone && (esp_timer_get_time() - t0 < 25000)) {
+        vTaskDelay(1);
+    }
+
+    if (!gEchoDone || gEchoDurationUs <= 0) return -1.0f;
+    const float cm = (float)gEchoDurationUs * 0.0343f / 2.0f;
+    // Vùng mù vật lý của HC-SR04 là < 2cm; mọi xung ngắn dưới 2cm là nhiễu điện/chập chờn
+    if (cm < 2.0f || cm > 400.0f) return -1.0f;
+    return cm;
 }
 
 static void sensorTask(void* pvParameters) {
@@ -183,6 +215,8 @@ static void sensorTask(void* pvParameters) {
     static unsigned long lastSwitchDebounceMs = 0;
     static unsigned long lastIntruderSeenMs = 0;
     static uint8_t sonarHitCount = 0; // Bộ lọc xác nhận 2 lần liên tiếp chống nhiễu xung đơn lẻ
+    static float   lastValidDistCm = -1.0f;
+    static uint8_t invalidDistCount = 0; // Giữ giá trị cũ tối đa 4 nhịp (800ms) chống giật về "--" khi rớt 1 xung echo
 
     for (;;) {
         const unsigned long now = millis();
@@ -232,14 +266,31 @@ static void sensorTask(void* pvParameters) {
 
         // 4. ĐỌC CẢM BIẾN SIÊU ÂM & CẢM BIẾN PIR
         const bool  pirVal     = (digitalRead(Config::PIN_PIR) == HIGH);
-        const float distVal    = readDistanceCm();
+        const float rawDistVal = readDistanceCm();
+        float distVal = rawDistVal;
+        if (rawDistVal >= 2.0f) {
+            lastValidDistCm = rawDistVal;
+            invalidDistCount = 0;
+        } else {
+            if (invalidDistCount < 5) invalidDistCount++;
+            distVal = (invalidDistCount < 5) ? lastValidDistCm : -1.0f;
+        }
         const bool  warmupDone = (now > Config::PIR_WARMUP_MS);
         const char* alertSource = nullptr;
 
-        // NHẬN DIỆN KHOẢNG CÁCH TIẾP CẬN (1.5cm đến 12cm):
-        // Chấp nhận mọi khoảng cách từ 1.5cm trở lên để khi đưa tay sát (2cm - 3cm như trên LCD) hệ thống nhận diện tức thì!
-        // Mặt bàn trống (14cm) hoặc không có vật cản (>12cm hoặc -1) sẽ bị loại bỏ.
-        const bool objectDetected = (distVal >= 1.5f && distVal <= (float)g.thresholdCm);
+        // NHẬN DIỆN KHOẢNG CÁCH TIẾP CẬN (2.0cm đến thresholdCm):
+        // Cự ly từ 2.0cm đến ngưỡng (mặc định 12cm). Mặt bàn trống (14cm - 16cm) hoặc ngoài ngưỡng bị loại bỏ hoàn toàn.
+        const bool objectDetected = (distVal >= 2.0f && distVal <= (float)g.thresholdCm);
+
+        // BỘ LỌC XÁC NHẬN 2 LẦN LIÊN TIẾP (~400ms):
+        // Triệt tiêu 100% các xung nhiễu mép nón sóng âm (như 4.3cm, 9.2cm khi tay lướt qua ở 14.9cm).
+        // Chỉ kích hoạt khi vật cản duy trì thực sự trong ngưỡng >= 400ms!
+        if (objectDetected) {
+            if (sonarHitCount < 2) sonarHitCount++;
+        } else {
+            sonarHitCount = 0;
+        }
+        const bool objectConfirmed = (sonarHitCount >= 2);
 
         bool triggerGuestOpen = false;
         bool triggerAutoClearLog = false;
@@ -252,7 +303,7 @@ static void sensorTask(void* pvParameters) {
         // KỊCH BẢN 1: KHI TẮT BẢO VỆ (DISARM) -> CHẾ ĐỘ CỬA TỰ ĐỘNG ĐÓN KHÁCH
         // ---------------------------------------------------------------------
         if (!g.armed) {
-            if (objectDetected && pirVal) {
+            if (objectConfirmed && pirVal) {
                 if (g.doorLocked) {
                     triggerGuestOpen = true;
                 }
@@ -265,7 +316,7 @@ static void sensorTask(void* pvParameters) {
         // ---------------------------------------------------------------------
         else {
             const bool exitDelayActive = (now < g.exitDelayUntilMs);
-            const bool intruderDetected = (pirVal && objectDetected); // BẮT BUỘC ĐỦ CẢ 2 ĐIỀU KIỆN!
+            const bool intruderDetected = (pirVal && objectConfirmed); // BẮT BUỘC ĐỦ CẢ 2 ĐIỀU KIỆN & XÁC NHẬN 2 LẦN!
 
             if (!g.alarm && warmupDone && !exitDelayActive && intruderDetected) {
                 alertSource = "PIR+SONAR";
@@ -275,17 +326,17 @@ static void sensorTask(void* pvParameters) {
             }
 
             if (g.alarm) {
-                if (intruderDetected) {
+                // CHỈ DUY TRÌ BÁO ĐỘNG KHI KẺ ĐỘT NHẬP VẪN CÒN Ở CỰ LY GẦN (objectDetected <= thresholdCm)
+                // Tuyệt đối không dùng pirVal ở đây vì biến trở Time Delay trên PIR giữ HIGH rất lâu (10s - 30s)
+                if (objectDetected) {
                     lastIntruderSeenMs = now;
-                } else {
-                    // Sau 2 giây không còn người -> TỰ ĐỘNG NGẮT CÒI (Auto-Clear)
-                    if (now - lastIntruderSeenMs >= 2000) {
-                        g.alarm = false;
-                        triggerAutoClearLog = true;
-                    }
+                } else if (now - lastIntruderSeenMs >= Config::ALARM_HOLD_AFTER_LEAVE_MS) {
+                    // Khi cự ly đã ra xa (> thresholdCm, ví dụ 16cm): duy trì thêm 8s rồi tự ngắt còi
+                    g.alarm = false;
+                    triggerAutoClearLog = true;
                 }
 
-                // Tối đa ngắt sau 10s nếu kẹt
+                // Cắt cưỡng bức nếu vật cản kẹt liên tục quá 30s
                 if (now - g.alarmSinceMs >= Config::ALARM_AUTO_SILENCE_MS) {
                     g.alarm = false;
                 }
@@ -304,12 +355,63 @@ static void sensorTask(void* pvParameters) {
         }
 
         // Đẩy sự kiện đột nhập vào hàng đợi gửi tin lên Cloud
+        static uint32_t tooCloseSinceMs    = 0;
+        static uint32_t lastTooCloseMailMs = 0;
+        static uint32_t lastPassbyMailMs   = 0;
+
+        bool curArmed = false;
+        bool curDoorLocked = true;
+        portENTER_CRITICAL(&gMux);
+        curArmed = g.armed;
+        curDoorLocked = g.doorLocked;
+        portEXIT_CRITICAL(&gMux);
+
+        // 4a. Sự kiện đột nhập khi ARMED -> vừa ghi Firebase Alerts vừa gửi Email
         if (alertSource != nullptr) {
             AlertEvent ev{};
+            strlcpy(ev.eventType, "TOO_CLOSE", sizeof(ev.eventType));
             strlcpy(ev.sensor, alertSource, sizeof(ev.sensor));
-            ev.distanceCm = distVal;
+            ev.distanceCm   = distVal;
+            ev.armed        = curArmed;
+            ev.doorLocked   = curDoorLocked;
+            ev.pushFirebase = true;
             xQueueSend(alertQueue, &ev, 0);
+            lastTooCloseMailMs = now;
             Serial.printf("[ALERT] Phat hien dot nhap boi %s! Khoang cach: %.1f cm\n", alertSource, distVal);
+        }
+
+        // 4b. Gửi Email Azure Logic Apps: Đứng quá gần (giữ >= 1.5s) hoặc Có người đi ngang
+        if (warmupDone) {
+            if (pirVal && objectDetected) {
+                if (tooCloseSinceMs == 0) tooCloseSinceMs = now;
+                if ((now - tooCloseSinceMs >= Config::TOO_CLOSE_HOLD_MS) &&
+                    (lastTooCloseMailMs == 0 || (now - lastTooCloseMailMs >= Config::EMAIL_COOLDOWN_TOO_CLOSE_MS))) {
+                    lastTooCloseMailMs = now;
+                    AlertEvent ev{};
+                    strlcpy(ev.eventType, "TOO_CLOSE", sizeof(ev.eventType));
+                    strlcpy(ev.sensor, "PIR+SONAR", sizeof(ev.sensor));
+                    ev.distanceCm   = distVal;
+                    ev.armed        = curArmed;
+                    ev.doorLocked   = curDoorLocked;
+                    ev.pushFirebase = false;
+                    xQueueSend(alertQueue, &ev, 0);
+                    Serial.printf("[MAIL-EVENT] Phat hien nguoi DUNG QUA GAN (%.1f cm) -> Day vao hang doi gui mail!\n", distVal);
+                }
+            } else {
+                tooCloseSinceMs = 0;
+                if (pirVal && !objectDetected && (lastPassbyMailMs == 0 || (now - lastPassbyMailMs >= Config::EMAIL_COOLDOWN_PASSBY_MS))) {
+                    lastPassbyMailMs = now;
+                    AlertEvent ev{};
+                    strlcpy(ev.eventType, "PASSBY", sizeof(ev.eventType));
+                    strlcpy(ev.sensor, "PIR", sizeof(ev.sensor));
+                    ev.distanceCm   = distVal;
+                    ev.armed        = curArmed;
+                    ev.doorLocked   = curDoorLocked;
+                    ev.pushFirebase = false;
+                    xQueueSend(alertQueue, &ev, 0);
+                    Serial.printf("[MAIL-EVENT] Phat hien nguoi DI NGANG QUA (%.1f cm) -> Day vao hang doi gui mail!\n", distVal);
+                }
+            }
         }
 
         vTaskDelayUntil(&lastWakeTime, pdMS_TO_TICKS(Config::SENSOR_INTERVAL_MS));
@@ -558,6 +660,209 @@ static void sendFirebaseAlert(HTTPClient& http, const AlertEvent& ev) {
     http.end();
 }
 
+static String getFormattedTimeVN() {
+    struct tm timeinfo;
+    if (getLocalTime(&timeinfo, 10)) {
+        char buf[32];
+        strftime(buf, sizeof(buf), "%d/%m/%Y %H:%M:%S", &timeinfo);
+        return String(buf);
+    }
+    return String("Uptime ") + String(millis() / 1000) + "s";
+}
+
+static void sendAzureWebhookEmail(const AlertEvent& ev) {
+    if (WiFi.status() != WL_CONNECTED) return;
+
+    const String webhookUrl(AZURE_ALERT_WEBHOOK_URL);
+    if (webhookUrl.length() < 15 || !webhookUrl.startsWith("http")) {
+        Serial.println("[AZURE-MAIL] Chua cau hinh AZURE_ALERT_WEBHOOK_URL trong include/secrets.h -> Bo qua gui mail.");
+        return;
+    }
+
+    WiFiClientSecure webhookClient;
+    webhookClient.setInsecure();
+
+    HTTPClient http;
+    http.setTimeout(5000);
+    if (!http.begin(webhookClient, webhookUrl)) {
+        Serial.println("[AZURE-MAIL] Khong the khoi tao ket noi HTTPS toi Azure Logic Apps!");
+        return;
+    }
+    http.addHeader("Content-Type", "application/json");
+
+    const bool isTooClose = (strcmp(ev.eventType, "TOO_CLOSE") == 0);
+    const String distStr  = (ev.distanceCm >= 0) ? (String(ev.distanceCm, 1) + " cm") : "Ngoai tam do";
+
+    JsonDocument doc;
+    doc["eventType"]   = ev.eventType;
+    doc["title"]       = isTooClose
+        ? "🚨 [CANH BAO] Co nguoi DUNG QUA GAN cua!"
+        : "👀 [THONG BAO] Phat hien co nguoi DI NGANG QUA";
+    doc["message"]     = isTooClose
+        ? ("Phat hien nguoi tiep can sat cam bien o khoang cach " + distStr + (ev.armed ? " (He thong DANG BAT BAO VE)." : " (He thong dang DISARM)."))
+        : ("Cam bien PIR ghi nhan co nguoi di ngang qua khu vuc giam sat (Cu ly: " + distStr + ").");
+    doc["deviceId"]    = DEVICE_ID;
+    doc["timestamp"]   = getFormattedTimeVN();
+    doc["alertSource"] = ev.sensor;
+    doc["distanceCm"]  = (ev.distanceCm < 0) ? -1.0f : roundf(ev.distanceCm * 10) / 10.0f;
+    doc["armed"]       = ev.armed;
+    doc["doorLocked"]  = ev.doorLocked ? "DA KHOA" : "DANG MO";
+    doc["deviceIp"]    = WiFi.localIP().toString();
+    doc["rssi"]        = String(WiFi.RSSI()) + " dBm";
+
+    String body;
+    serializeJson(doc, body);
+
+    const int httpCode = http.POST(body);
+    if (httpCode >= 200 && httpCode < 300) {
+        Serial.printf("[AZURE-MAIL] Da gui email [%s] thanh cong! (HTTP %d)\n", ev.eventType, httpCode);
+    } else {
+        Serial.printf("[AZURE-MAIL] Loi gui webhook Logic Apps (HTTP %d): %s\n", httpCode, http.errorToString(httpCode).c_str());
+    }
+    http.end();
+}
+
+static bool sendTelegramMessage(const String& text) {
+    if (WiFi.status() != WL_CONNECTED) return false;
+
+    const String token(TELEGRAM_BOT_TOKEN);
+    const String chatId(TELEGRAM_CHAT_ID);
+    if (token.length() < 15 || chatId.length() < 5 || chatId.startsWith("YOUR_")) return false;
+
+    WiFiClientSecure tgClient;
+    tgClient.setInsecure();
+
+    HTTPClient http;
+    http.setTimeout(4000);
+    if (!http.begin(tgClient, "https://api.telegram.org/bot" + token + "/sendMessage")) return false;
+    http.addHeader("Content-Type", "application/json");
+
+    JsonDocument doc;
+    doc["chat_id"] = chatId;
+    doc["text"]    = text;
+
+    String body;
+    serializeJson(doc, body);
+
+    const int httpCode = http.POST(body);
+    http.end();
+    return (httpCode >= 200 && httpCode < 300);
+}
+
+static void sendTelegramAlert(const AlertEvent& ev) {
+    const bool isTooClose = (strcmp(ev.eventType, "TOO_CLOSE") == 0);
+    const String distStr  = (ev.distanceCm >= 0) ? (String(ev.distanceCm, 1) + " cm") : "Ngoài tầm đo";
+
+    String text = isTooClose
+        ? "🚨 CẢNH BÁO: Có người ĐỨNG QUÁ GẦN cửa!\n"
+        : "👀 THÔNG BÁO: Phát hiện có người ĐI NGANG QUA\n";
+    text += "• Cảm biến: " + String(ev.sensor) + "\n";
+    text += "• Khoảng cách: " + distStr + "\n";
+    text += "• Chế độ: " + String(ev.armed ? "ARMED (Đang bảo vệ)" : "DISARM") + "\n";
+    text += "• Chốt cửa: " + String(ev.doorLocked ? "ĐÃ KHÓA" : "ĐANG MỞ") + "\n";
+    text += "• Thời gian: " + getFormattedTimeVN();
+
+    if (sendTelegramMessage(text)) {
+        Serial.printf("[TELEGRAM] Da gui tin nhan [%s] thanh cong! (HTTP 200)\n", ev.eventType);
+    } else {
+        Serial.printf("[TELEGRAM] Loi gui tin nhan [%s]!\n", ev.eventType);
+    }
+}
+
+static void pollTelegramCommands() {
+    if (WiFi.status() != WL_CONNECTED) return;
+
+    const String token(TELEGRAM_BOT_TOKEN);
+    const String allowedChatId(TELEGRAM_CHAT_ID);
+    if (token.length() < 15 || allowedChatId.length() < 5 || allowedChatId.startsWith("YOUR_")) return;
+
+    static int64_t lastUpdateId = 0;
+    static bool    tgInit       = false;
+
+    WiFiClientSecure tgClient;
+    tgClient.setInsecure();
+
+    HTTPClient http;
+    http.setTimeout(3500);
+    const String url = "https://api.telegram.org/bot" + token + "/getUpdates?limit=1&timeout=0&offset=" +
+                       (tgInit ? String(lastUpdateId + 1) : String(-1));
+    if (!http.begin(tgClient, url)) return;
+
+    const int httpCode = http.GET();
+    String payload = (httpCode == 200) ? http.getString() : "";
+    http.end();
+
+    if (payload.length() < 20) {
+        tgInit = true;
+        return;
+    }
+
+    JsonDocument doc;
+    if (deserializeJson(doc, payload) != DeserializationError::Ok) return;
+    JsonArray results = doc["result"].as<JsonArray>();
+    if (results.isNull() || results.size() == 0) {
+        tgInit = true;
+        return;
+    }
+
+    JsonObject item = results[0];
+    const int64_t updateId = item["update_id"] | 0;
+    if (!tgInit) {
+        // Bỏ qua lệnh cũ tồn đọng trước khi ESP32 khởi động
+        lastUpdateId = updateId;
+        tgInit = true;
+        return;
+    }
+    if (updateId <= lastUpdateId) return;
+    lastUpdateId = updateId;
+
+    const String fromChatId = item["message"]["chat"]["id"].as<String>();
+    String cmd = item["message"]["text"] | "";
+    cmd.trim();
+    cmd.toLowerCase();
+    if (fromChatId != allowedChatId || cmd.length() == 0) return;
+
+    Serial.printf("[TELEGRAM-CMD] Nhan lenh: %s\n", cmd.c_str());
+
+    if (cmd.startsWith("/status")) {
+        const SharedState s = snapshot();
+        const String distStr = (s.distanceCm >= 0) ? (String(s.distanceCm, 1) + " cm") : "Ngoài tầm đo";
+        String reply = "📊 TRẠNG THÁI HỆ THỐNG AN NINH\n";
+        reply += "• Chế độ: " + String(s.armed ? "🛡️ ARMED (Đang bảo vệ)" : "🔓 DISARMED (Tự mở cửa)") + "\n";
+        reply += "• Chốt cửa: " + String(s.doorLocked ? "🔒 ĐÃ KHÓA (0°)" : "🔓 ĐANG MỞ (160°)") + "\n";
+        reply += "• Báo động: " + String(s.alarm ? "🚨 ĐANG HÚ CÒI!" : "✅ Yên tĩnh") + "\n";
+        reply += "• PIR: " + String(s.pir ? "⚠️ Có chuyển động" : "Bình thường") + "\n";
+        reply += "• Cự ly: " + distStr + " (Ngưỡng < " + String(s.thresholdCm) + " cm)\n";
+        reply += "• Wi-Fi: " + WiFi.localIP().toString() + " (" + String(WiFi.RSSI()) + " dBm)\n";
+        reply += "• Giờ: " + getFormattedTimeVN();
+        sendTelegramMessage(reply);
+    } else if (cmd.startsWith("/arm")) {
+        setArmed(true);
+        sendTelegramMessage("🛡️ Đã BẬT bảo vệ (ARMED) và khóa chốt cửa!");
+    } else if (cmd.startsWith("/disarm")) {
+        setArmed(false);
+        sendTelegramMessage("🔓 Đã TẮT bảo vệ (DISARMED) và tắt còi!");
+    } else if (cmd.startsWith("/lock")) {
+        requestLockState(true);
+        sendTelegramMessage("🔒 Đã gửi lệnh KHÓA chốt cửa (0°)!");
+    } else if (cmd.startsWith("/unlock")) {
+        requestLockState(false);
+        sendTelegramMessage("🔓 Đã gửi lệnh MỞ chốt cửa (160°)!");
+    } else if (cmd.startsWith("/silence")) {
+        silenceAlarm();
+        sendTelegramMessage("🔇 Đã TẮT còi báo động!");
+    } else if (cmd.startsWith("/help") || cmd.startsWith("/start")) {
+        String help = "🤖 DANH SÁCH LỆNH ĐIỀU KHIỂN:\n"
+                      "/status - Xem trạng thái cảm biến & cửa\n"
+                      "/arm - Bật chế độ bảo vệ & khóa cửa\n"
+                      "/disarm - Tắt bảo vệ & tắt còi\n"
+                      "/lock - Khóa chốt cửa (0°)\n"
+                      "/unlock - Mở chốt cửa (160°)\n"
+                      "/silence - Tắt còi báo động ngay";
+        sendTelegramMessage(help);
+    }
+}
+
 static void networkTask(void* pvParameters) {
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
@@ -575,6 +880,7 @@ static void networkTask(void* pvParameters) {
     uint32_t lastFbSent         = 0;
     uint32_t lastFbPollControl  = 0;
     uint32_t lastFbPollConfig   = 0;
+    uint32_t lastTgPoll         = 0;
 
     SharedState lastSentState   = {};
     bool        firstTelemetry  = true;
@@ -599,11 +905,15 @@ static void networkTask(void* pvParameters) {
                           WiFi.localIP().toString().c_str(), WiFi.RSSI());
         }
 
-        // 2. Gửi sự kiện cảnh báo khẩn cấp từ Core 1 lên Firebase ngay lập tức
+        // 2. Xử lý tối đa 1 sự kiện/vòng lặp để không làm nghẽn Telemetry lên Web Dashboard
         AlertEvent ev;
-        while (xQueueReceive(alertQueue, &ev, 0) == pdTRUE) {
-            sendFirebaseAlert(fbHttp, ev);
-            Serial.printf("[FIREBASE-CORE0] Da gui canh bao dot nhap [%s] len Cloud Realtime!\n", ev.sensor);
+        if (xQueueReceive(alertQueue, &ev, 0) == pdTRUE) {
+            if (ev.pushFirebase) {
+                sendFirebaseAlert(fbHttp, ev);
+                Serial.printf("[FIREBASE-CORE0] Da gui canh bao dot nhap [%s] len Cloud Realtime!\n", ev.sensor);
+            }
+            sendTelegramAlert(ev);
+            sendAzureWebhookEmail(ev);
         }
 
         // 3. Đẩy Telemetry thông minh: Gửi ngay khi có biến động trạng thái (1s) hoặc nhịp tim định kỳ (5s)
@@ -638,6 +948,12 @@ static void networkTask(void* pvParameters) {
             pollFirebaseConfig(fbHttp);
         }
 
+        // 6. Nhận lệnh điều khiển 2 chiều từ Telegram Bot mỗi 3 giây
+        if (now - lastTgPoll >= 3000) {
+            lastTgPoll = now;
+            pollTelegramCommands();
+        }
+
         vTaskDelay(pdMS_TO_TICKS(50));
     }
 }
@@ -657,6 +973,7 @@ void setup() {
     pinMode(Config::PIN_PIR, INPUT);
     pinMode(Config::PIN_US_TRIG, OUTPUT);
     pinMode(Config::PIN_US_ECHO, INPUT);
+    attachInterrupt(digitalPinToInterrupt(Config::PIN_US_ECHO), onEchoChange, CHANGE);
     pinMode(Config::PIN_BUZZER, OUTPUT);
     pinMode(Config::PIN_LED_ALARM, OUTPUT);
     pinMode(Config::PIN_LED_ARMED, OUTPUT);

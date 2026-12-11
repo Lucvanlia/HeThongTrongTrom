@@ -54,7 +54,8 @@ namespace Config {
     // 6. THỜI GIAN & CHU KỲ (MILLISECONDS)
     // =========================================================================
     constexpr uint32_t PIR_WARMUP_MS         = 30000;   // Bỏ qua 30s đầu để PIR ổn định nhiệt
-    constexpr uint32_t ALARM_AUTO_SILENCE_MS = 10000;   // Tối đa 10s tự tắt nếu không còn người (chống hú kéo dài)
+    constexpr uint32_t ALARM_AUTO_SILENCE_MS = 30000;   // Tối đa 30s tự tắt nếu kẹt vật cản liên tục
+    constexpr uint32_t ALARM_HOLD_AFTER_LEAVE_MS = 8000; // Giữ còi & cảnh báo thêm 8s sau khi người rời đi để đủ thời gian demo
     constexpr uint32_t AUTO_RELOCK_DELAY_MS  = 2000;    // Rút ngắn còn 2 giây tự động đóng khóa cửa
     constexpr uint32_t EXIT_DELAY_MS         = 10000;   // Trễ 10s hoãn báo động khi người nhà ấn nút đi ra
     constexpr uint32_t BUTTON_DEBOUNCE_MS    = 50;      // Thời gian chống dội phím (debounce)
@@ -82,4 +83,11 @@ namespace Config {
     constexpr uint32_t FB_HEARTBEAT_MS       = 5000;   // Chu kỳ gửi nhịp tim định kỳ khi trạng thái đứng yên (5s)
     constexpr uint32_t FB_POLL_CONTROL_MS    = 500;    // Đọc lệnh điều khiển từ Web mỗi 500ms
     constexpr uint32_t FB_POLL_CONFIG_MS     = 5000;   // Đồng bộ cấu hình ngưỡng từ Web mỗi 5 giây
+
+    // =========================================================================
+    // 9. THAM SỐ GỬI EMAIL QUA AZURE LOGIC APPS WEBHOOK
+    // =========================================================================
+    constexpr uint32_t TOO_CLOSE_HOLD_MS           = 1500;  // Đứng trong ngưỡng gần >= 1.5s tính là "đứng quá gần"
+    constexpr uint32_t EMAIL_COOLDOWN_TOO_CLOSE_MS = 10000; // Cooldown 10s cho mail "đứng quá gần" (dễ test, chống nghẽn ESP32)
+    constexpr uint32_t EMAIL_COOLDOWN_PASSBY_MS    = 15000; // Cooldown 15s cho mail "có người đi ngang"
 }
