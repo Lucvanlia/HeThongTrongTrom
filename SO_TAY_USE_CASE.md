@@ -4,6 +4,17 @@ Cập nhật 11/12/2026 theo commit `401d3a2`. 28 use case. Kiểm tra mã ngu�
 
 S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Firebase và backup được ghi trong bản Word. S10: thông tin triển khai Logic App do nhóm cung cấp. S11: commit 401d3a2 và include/secrets.h.example.
 
+
+## Hướng dẫn demo bằng code (bổ sung 12/12/2026)
+
+Các đoạn dưới đây là **trích nguyên văn từ mã nguồn local tại commit `fc96844`**, không cần ảnh chụp. Mỗi use case ghi file, hàm/khối và khoảng dòng để mở đúng text scope trong VS Code. Số dòng là mốc tại lần bổ sung; nếu mã thay đổi, tìm theo tên hàm. Các đoạn trích một phần nhánh/hàm không dùng như chương trình độc lập.
+
+**Cách trình bày:** mở file → tìm tên hàm → chọn khoảng dòng được ghi → giải thích đầu vào, điều kiện và kết quả mong đợi. Các con số trong code là giá trị cấu hình hiện tại, không phải giới hạn bất biến hoặc số đo thực nghiệm.
+
+**Ưu tiên khi không có thiết bị:** UC02 (đăng nhập) → UC04 (tổng quan) → UC13–UC14 (cấu hình/lịch) → UC16 và UC19 (nhật ký). Có thể mở code song song với web local tại `http://127.0.0.1:5173/` sau khi chạy `cd web` và `npm run dev`. Nếu ESP32 Offline, dùng dữ liệu đã lưu và giải thích code; không khẳng định chốt/còi đã phản hồi. Nếu thiếu tài khoản/key, chỉ đọc code và dùng ảnh đã có trong slide.
+
+**Phần chỉ đọc code khi thiếu thiết bị/dịch vụ:** firmware UC01, UC07–UC11; backup UC21; email/Telegram UC23–UC28. Không cần gửi lệnh từ xa, chạy workflow hay xóa nhật ký để chứng minh đoạn code. Đặc biệt UC20 là thao tác xóa dữ liệu, không nằm trong kịch bản demo web thông thường.
+
 ## UC01 — Khởi động và khôi phục cấu hình
 
 **Mục đích:** Đưa thiết bị vào trạng thái sẵn sàng sau khi cấp nguồn hoặc khởi động lại.
@@ -26,6 +37,29 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 **Điều kiện demo:** Cần ESP32; có thể nhờ thành viên ở xa cấp nguồn và quay video.
 
 **Câu trình bày:** Khởi động lại vẫn nhớ ngưỡng, nhưng chế độ bảo vệ ban đầu lấy từ công tắc vật lý.
+
+**Code demo — text scope:**
+
+**File:** [src/main.cpp](src/main.cpp#L1007)
+
+**Phạm vi:** `setup() — đọc NVS và công tắc lúc boot`, dòng **1007–1018**.
+
+```cpp
+// Đọc trạng thái từ Flash NVS
+prefs.begin("chongtrom", false);
+g.thresholdCm = prefs.getUShort("thr", 12);
+if (g.thresholdCm < Config::MIN_THRESHOLD_CM || g.thresholdCm > Config::MAX_THRESHOLD_CM) {
+    g.thresholdCm = 12;
+    prefs.putUShort("thr", 12);
+}
+
+// ĐỌC VỊ TRÍ CÔNG TẮC GẠT D26 LÚC BOOT:
+const bool switchBoot = (digitalRead(Config::PIN_SWITCH_ARM) == LOW);
+g.armed = switchBoot;
+g.doorLocked = true; // Luôn đóng chốt ban đầu
+```
+
+**Ý cần trình bày:** Ngưỡng được khôi phục từ NVS; doorLocked là biến phần mềm, chưa chứng minh servo đã xoay.
 
 **Nguồn đối chiếu:** S1, S2
 
@@ -52,6 +86,23 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 
 **Câu trình bày:** Tài khoản dùng để xác thực; Firebase config không phải tài khoản đăng nhập.
 
+**Code demo — text scope:**
+
+**File:** [web/src/lib/firebaseClient.ts](web/src/lib/firebaseClient.ts#L59)
+
+**Phạm vi:** `FirebaseClient.login()`, dòng **59–64**.
+
+```typescript
+public static async login(email: string, pass: string): Promise<User> {
+  const res = await signInWithEmailAndPassword(auth, email, pass);
+  await this.logAudit(email, "UPDATE_CONFIG", "Quản trị viên đăng nhập hệ thống");
+  return res.user;
+}
+
+```
+
+**Ý cần trình bày:** signInWithEmailAndPassword xác thực trước khi ghi audit; cấu hình Firebase không phải tài khoản đăng nhập.
+
 **Nguồn đối chiếu:** S3, S4, S7
 
 ## UC03 — Đăng xuất khỏi dashboard
@@ -76,6 +127,22 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 **Điều kiện demo:** Demo trực tiếp được trên web; không cần thiết bị bên cạnh.
 
 **Câu trình bày:** Thoát tài khoản web khác với tắt hệ thống chống trộm.
+
+**Code demo — text scope:**
+
+**File:** [web/src/lib/firebaseClient.ts](web/src/lib/firebaseClient.ts#L68)
+
+**Phạm vi:** `FirebaseClient.logout()`, dòng **68–72**.
+
+```typescript
+public static async logout(): Promise<void> {
+  const currentUser = auth.currentUser?.email || "Admin";
+  await this.logAudit(currentUser, "UPDATE_CONFIG", "Quản trị viên đăng xuất hệ thống");
+  await signOut(auth);
+}
+```
+
+**Ý cần trình bày:** Đăng xuất phiên web không gửi DISARM tới thiết bị.
 
 **Nguồn đối chiếu:** S3, S4
 
@@ -103,6 +170,37 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 
 **Câu trình bày:** Firebase là cầu nối realtime; số đo đến từ thiết bị, không phải từ giao diện tự sinh.
 
+**Code demo — text scope:**
+
+**File:** [web/src/lib/firebaseClient.ts](web/src/lib/firebaseClient.ts#L77)
+
+**Phạm vi:** `FirebaseClient.subscribeTelemetry() — listener telemetry`, dòng **77–96**.
+
+```typescript
+public static subscribeTelemetry(callback: (data: TelemetryData) => void): () => void {
+  const telemetryRef = ref(db, "security/telemetry");
+  return onValue(telemetryRef, (snapshot) => {
+    if (snapshot.exists()) {
+      const val = snapshot.val();
+      callback({
+        deviceId: val.deviceId || "esp32-chongtrom-01",
+        timestamp: val.ts ? new Date(val.ts).toISOString() : (val.timestamp || new Date().toISOString()),
+        distanceCm: typeof val.distanceCm === "number" ? val.distanceCm : -1,
+        pirDetected: Boolean(val.pirDetected ?? val.pir),
+        armed: Boolean(val.armed),
+        alarm: Boolean(val.alarm),
+        doorLocked: Boolean(val.doorLocked),
+        ip: val.ip,
+        rssi: val.rssi,
+        status: "ONLINE"
+      });
+    }
+  });
+}
+```
+
+**Ý cần trình bày:** onValue cập nhật giao diện khi dữ liệu thay đổi; đổi tên trường từ dữ liệu Firebase sang kiểu dùng trong React.
+
 **Nguồn đối chiếu:** S1–S5
 
 ## UC05 — Bật bảo vệ ARM
@@ -128,6 +226,29 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 **Điều kiện demo:** Cần ESP32 Online để xác nhận; thành viên ở xa có thể thao tác mạch.
 
 **Câu trình bày:** ARM là bật cơ chế phát hiện, không đồng nghĩa còi luôn kêu.
+
+**Code demo — text scope:**
+
+**File:** [web/src/lib/firebaseClient.ts](web/src/lib/firebaseClient.ts#L240)
+
+**Phạm vi:** `FirebaseClient.setArmed() — gọi với true`, dòng **240–251**.
+
+```typescript
+public static async setArmed(armed: boolean, userEmail?: string): Promise<void> {
+  const controlRef = ref(db, "security/control");
+  await update(controlRef, {
+    armed,
+    doorLocked: armed,
+    cmdId: Date.now(),
+    lastUpdated: Date.now()
+  });
+  if (userEmail) {
+    await this.logAudit(userEmail, armed ? "ARM" : "DISARM", armed ? "Kích hoạt bảo vệ an ninh (ARM)" : "Giải trừ an ninh (DISARM)");
+  }
+}
+```
+
+**Ý cần trình bày:** Web ghi armed=true và doorLocked=true cùng cmdId. Ghi lệnh thành công chưa xác nhận thiết bị thực thi.
 
 **Nguồn đối chiếu:** S1, S2, S3, S4
 
@@ -155,6 +276,30 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 
 **Câu trình bày:** Tắt bảo vệ vẫn đo cảm biến và có thể tự mở cửa đón khách.
 
+**Code demo — text scope:**
+
+**File:** [src/main.cpp](src/main.cpp#L130)
+
+**Phạm vi:** `setArmed() — nhánh DISARM và yêu cầu chốt`, dòng **130–142**.
+
+```cpp
+static void setArmed(bool armed) {
+    portENTER_CRITICAL(&gMux);
+    g.armed = armed;
+    if (!armed) {
+        g.alarm = false;            // DISARM lập tức ngắt còi hú và tắt báo động
+        g.autoDoorGuestActive = false;
+    }
+    portEXIT_CRITICAL(&gMux);
+
+    // Khi chuyển chế độ: luôn đưa chốt về trạng thái đóng an toàn ban đầu
+    requestLockState(true);
+    Serial.printf("[SYSTEM] Che do he thong: %s\n", armed ? "ARMED (BAT BAO VE)" : "DISARMED (CUA TU DONG THONG MINH)");
+}
+```
+
+**Ý cần trình bày:** Hàm firmware đưa chốt về khóa ở cả hai chế độ; lệnh web còn gửi doorLocked=false sau đó nên có thể mở chốt.
+
 **Nguồn đối chiếu:** S1, S4
 
 ## UC07 — Phát hiện và báo động xâm nhập
@@ -180,6 +325,47 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 **Điều kiện demo:** Cần cảm biến thật và thiết bị Online để demo xuyên suốt lên web.
 
 **Câu trình bày:** Cảm biến kép phải cùng xác nhận mới hú còi; PIR đơn lẻ chỉ cảnh báo nhẹ tại chỗ.
+
+**Code demo — text scope:**
+
+**File:** [src/main.cpp](src/main.cpp#L283)
+
+**Phạm vi:** `sensorTask() — xác nhận hai mẫu sonar`, dòng **283–293**.
+
+```cpp
+const bool objectDetected = (distVal >= 2.0f && distVal <= (float)g.thresholdCm);
+
+// BỘ LỌC XÁC NHẬN 2 LẦN LIÊN TIẾP (~400ms):
+// Triệt tiêu 100% các xung nhiễu mép nón sóng âm (như 4.3cm, 9.2cm khi tay lướt qua ở 14.9cm).
+// Chỉ kích hoạt khi vật cản duy trì thực sự trong ngưỡng >= 400ms!
+if (objectDetected) {
+    if (sonarHitCount < 2) sonarHitCount++;
+} else {
+    sonarHitCount = 0;
+}
+const bool objectConfirmed = (sonarHitCount >= 2);
+```
+
+**Ý cần trình bày:** Chỉ tăng bộ đếm khi khoảng cách trong ngưỡng; chú thích khử nhiễu tuyệt đối là lời trong mã, chưa có đo lường chứng minh.
+
+**File:** [src/main.cpp](src/main.cpp#L317)
+
+**Phạm vi:** `sensorTask() — nhánh ARM kích alarm`, dòng **317–326**.
+
+```cpp
+else {
+    const bool exitDelayActive = (now < g.exitDelayUntilMs);
+    const bool intruderDetected = (pirVal && objectConfirmed); // BẮT BUỘC ĐỦ CẢ 2 ĐIỀU KIỆN & XÁC NHẬN 2 LẦN!
+
+    if (!g.alarm && warmupDone && !exitDelayActive && intruderDetected) {
+        alertSource = "PIR+SONAR";
+        g.alarm = true;
+        g.alarmSinceMs = now;
+        lastIntruderSeenMs = now;
+    }
+```
+
+**Ý cần trình bày:** Cần PIR và sonar xác nhận, qua warm-up và hết Exit Delay. Các thời gian/ngưỡng là cấu hình có thể thay đổi.
 
 **Nguồn đối chiếu:** S1, S2, S5
 
@@ -207,6 +393,26 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 
 **Câu trình bày:** Trong DISARM, cùng bộ cảm biến được dùng để đón khách thay vì báo động.
 
+**Code demo — text scope:**
+
+**File:** [src/main.cpp](src/main.cpp#L305)
+
+**Phạm vi:** `sensorTask() — nhánh DISARM đón khách`, dòng **305–313**.
+
+```cpp
+if (!g.armed) {
+    if (objectConfirmed && pirVal) {
+        if (g.doorLocked) {
+            triggerGuestOpen = true;
+        }
+        g.autoRelockAtMs = now + Config::AUTO_RELOCK_DELAY_MS;
+        g.autoDoorGuestActive = true;
+    }
+}
+```
+
+**Ý cần trình bày:** Khi cả hai cảm biến xác nhận thì đặt cờ mở khách và gia hạn mốc khóa lại, không chỉ dựa vào PIR.
+
 **Nguồn đối chiếu:** S1, S2
 
 ## UC09 — Mở cửa bằng nút Exit và tự khóa lại
@@ -232,6 +438,33 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 **Điều kiện demo:** Cần thiết bị/nút thật; web chỉ quan sát phản hồi khi thiết bị Online.
 
 **Câu trình bày:** Exit mở cửa tạm thời nhưng vẫn giữ chế độ bảo vệ sau thời gian hoãn.
+
+**Code demo — text scope:**
+
+**File:** [src/main.cpp](src/main.cpp#L234)
+
+**Phạm vi:** `sensorTask() — xử lý nút Exit`, dòng **234–249**.
+
+```cpp
+const bool curBtn = digitalRead(Config::PIN_BUTTON_EXIT);
+if (curBtn != lastBtnState && (now - lastBtnDebounceMs > Config::BUTTON_DEBOUNCE_MS)) {
+    lastBtnDebounceMs = now;
+    lastBtnState = curBtn;
+    if (curBtn == LOW) {
+        Serial.println("[BUTTON D27] Nguoi nha an nut Exit -> Mo chot cua & Tat bao dong!");
+        silenceAlarm();          // Tắt còi ngay lập tức nếu đang hú
+        requestLockState(false); // Mở toang chốt cửa 160 độ (Non-blocking)
+
+        portENTER_CRITICAL(&gMux);
+        g.autoRelockAtMs = now + Config::AUTO_RELOCK_DELAY_MS; // Tự động khóa lại sau 2s
+        if (g.armed) {
+            g.exitDelayUntilMs = now + Config::EXIT_DELAY_MS; // Hoãn báo động 10s để bước ra
+        }
+        portEXIT_CRITICAL(&gMux);
+    }
+```
+
+**Ý cần trình bày:** Nhấn LOW: silenceAlarm, yêu cầu mở chốt và đặt lịch tự khóa; minh họa bằng code khi không có nút thật.
 
 **Nguồn đối chiếu:** S1, S2
 
@@ -259,6 +492,50 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 
 **Câu trình bày:** Web gửi yêu cầu, ESP32 mới là bên điều khiển servo; ghi Firebase thành công chưa đủ để kết luận cửa đã mở.
 
+**Code demo — text scope:**
+
+**File:** [web/src/lib/firebaseClient.ts](web/src/lib/firebaseClient.ts#L256)
+
+**Phạm vi:** `FirebaseClient.setLock()`, dòng **256–266**.
+
+```typescript
+public static async setLock(locked: boolean, userEmail?: string): Promise<void> {
+  const controlRef = ref(db, "security/control");
+  await update(controlRef, {
+    doorLocked: locked,
+    cmdId: Date.now(),
+    lastUpdated: Date.now()
+  });
+  if (userEmail) {
+    await this.logAudit(userEmail, locked ? "LOCK_DOOR" : "UNLOCK_DOOR", locked ? "Khóa chốt cửa an toàn (0°)" : "Mở chốt cửa thoát hiểm (160°)");
+  }
+}
+```
+
+**Ý cần trình bày:** Lệnh chốt độc lập armed. Không gửi thử lên thiết bị từ xa chỉ để đọc code.
+
+**File:** [src/main.cpp](src/main.cpp#L105)
+
+**Phạm vi:** `doorTask() — nhận queue, xoay và detach`, dòng **105–117**.
+
+```cpp
+for (;;) {
+    if (xQueueReceive(doorQueue, &targetLocked, portMAX_DELAY) == pdTRUE) {
+        // ĐIỀU KHIỂN SERVO TRỰC TIẾP TỪ NGUỒN HẠ ÁP 5V:
+        // 1. Gắn chân PWM và phát xung điều khiển góc quay (600µs - 2400µs an toàn)
+        servoLock.attach(Config::PIN_SERVO, Config::SERVO_MIN_US, Config::SERVO_MAX_US);
+        servoLock.write(targetLocked ? Config::SERVO_LOCK_ANGLE : Config::SERVO_UNLOCK_ANGLE);
+        vTaskDelay(pdMS_TO_TICKS(Config::SERVO_MOVE_TIME_MS));
+
+        // 2. NGẮT XUNG PWM (DETACH) VÀ KÉO CHÂN TÍN HIỆU VỀ 0V
+        // Tự động ngủ: triệt tiêu 100% rung giật, không nóng motor, không cần Rơ-le!
+        servoLock.detach();
+        pinMode(Config::PIN_SERVO, OUTPUT);
+        digitalWrite(Config::PIN_SERVO, LOW);
+```
+
+**Ý cần trình bày:** detach ngắt PWM, không cắt nguồn VCC; comment tuyệt đối về rung/nóng chưa phải kết quả đo.
+
 **Nguồn đối chiếu:** S1, S4, S5
 
 ## UC11 — Tắt báo động đang hoạt động
@@ -284,6 +561,44 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 **Điều kiện demo:** Cần thiết bị Online để chứng minh còi thật dừng; Mute web có thể trình bày riêng.
 
 **Câu trình bày:** Tắt còi thiết bị, tắt tiếng web và DISARM là ba thao tác khác nhau.
+
+**Code demo — text scope:**
+
+**File:** [web/src/lib/firebaseClient.ts](web/src/lib/firebaseClient.ts#L271)
+
+**Phạm vi:** `FirebaseClient.silenceAlarm()`, dòng **271–280**.
+
+```typescript
+public static async silenceAlarm(userEmail?: string): Promise<void> {
+  const controlRef = ref(db, "security/control");
+  await update(controlRef, {
+    silenceAlarm: true,
+    lastUpdated: Date.now()
+  });
+  if (userEmail) {
+    await this.logAudit(userEmail, "SILENCE_ALARM", "Tắt còi báo động khẩn cấp");
+  }
+}
+```
+
+**Ý cần trình bày:** Web ghi yêu cầu tắt còi; khác thao tác tắt âm thanh trình duyệt.
+
+**File:** [src/main.cpp](src/main.cpp#L144)
+
+**Phạm vi:** `silenceAlarm() trên ESP32`, dòng **144–151**.
+
+```cpp
+static void silenceAlarm() {
+    portENTER_CRITICAL(&gMux);
+    g.alarm = false;
+    // Tạm hoãn 10s sau khi tắt còi để không bị cảm biến kích hoạt hú lại ngay sau 200ms
+    g.exitDelayUntilMs = millis() + Config::EXIT_DELAY_MS;
+    portEXIT_CRITICAL(&gMux);
+    Serial.println("[SYSTEM] Da tat coi bao dong (tam hoan bao dong 10s)");
+}
+```
+
+**Ý cần trình bày:** Xóa alarm và tạo khoảng hoãn theo EXIT_DELAY_MS, không đổi armed.
 
 **Nguồn đối chiếu:** S1, S4, S5
 
@@ -311,6 +626,31 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 
 **Câu trình bày:** Âm thanh này phát ở máy mở dashboard, độc lập với buzzer trên mạch.
 
+**Code demo — text scope:**
+
+**File:** [web/src/components/MotionAlertPopup.tsx](web/src/components/MotionAlertPopup.tsx#L98)
+
+**Phạm vi:** `MotionAlertPopup — nhánh alarm trong useEffect`, dòng **98–111**.
+
+```typescript
+const now = Date.now();
+const hasAlarm = telemetry.alarm === true;
+const pirActive = telemetry.pirDetected === true;
+const isPassing = (pirActive && !prevPirRef.current) || (pirActive && now - lastPopupTimeRef.current > 7000);
+prevPirRef.current = pirActive;
+
+// 1. TRƯỜNG HỢP ĐỘT NHẬP NGUY HIỂM (ALARM)
+if (hasAlarm) {
+  if (now - lastPopupTimeRef.current > 4000) {
+    lastPopupTimeRef.current = now;
+    if (!isMuted) playTone(true);
+
+    const sensorType = telemetry.distanceCm > 0 && telemetry.distanceCm <= 15 ? "BOTH" : "PIR";
+    FirebaseClient.recordDailyEvent("alert", sensorType, now);
+```
+
+**Ý cần trình bày:** isMuted chỉ chặn âm thanh web; recordDailyEvent vẫn được gọi trong nhánh này. Giá trị 15 trong phân loại sensor là logic đang có, không phải ngưỡng cấu hình thiết bị.
+
 **Nguồn đối chiếu:** S3, S5
 
 ## UC13 — Chỉnh ngưỡng khoảng cách và lưu cấu hình
@@ -336,6 +676,44 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 **Điều kiện demo:** Có thể lưu config trên web khi Offline nhưng cần ESP32 Online để chứng minh đã áp dụng.
 
 **Câu trình bày:** Ngưỡng đang chạy mặc định là 12 cm; giá trị cấu hình cần được thiết bị đồng bộ mới có tác dụng.
+
+**Code demo — text scope:**
+
+**File:** [web/src/lib/firebaseClient.ts](web/src/lib/firebaseClient.ts#L285)
+
+**Phạm vi:** `FirebaseClient.updateConfig()`, dòng **285–295**.
+
+```typescript
+public static async updateConfig(thresholdCm: number, telemetryIntervalMs: number, userEmail?: string): Promise<void> {
+  const configRef = ref(db, "security/config");
+  await update(configRef, {
+    thresholdCm,
+    telemetryIntervalMs,
+    lastUpdated: Date.now()
+  });
+  if (userEmail) {
+    await this.logAudit(userEmail, "UPDATE_CONFIG", `Cập nhật ngưỡng cự ly an ninh: ${thresholdCm} cm`);
+  }
+}
+```
+
+**Ý cần trình bày:** Web lưu cả ngưỡng và chu kỳ telemetry.
+
+**File:** [src/main.cpp](src/main.cpp#L630)
+
+**Phạm vi:** `pollFirebaseConfig() — áp dụng ngưỡng`, dòng **630–636**.
+
+```cpp
+    if (!err && doc["thresholdCm"].is<uint16_t>()) {
+        const uint16_t newThr = doc["thresholdCm"].as<uint16_t>();
+        if (newThr != g.thresholdCm) {
+            setThreshold(newThr);
+        }
+    }
+}
+```
+
+**Ý cần trình bày:** Firmware hiện chỉ đọc thresholdCm; chưa áp dụng telemetryIntervalMs. Chu kỳ còi/cooldown chỉnh trong cấu hình firmware, không đồng nhất với trường telemetry trên web.
 
 **Nguồn đối chiếu:** S1–S4, S7
 
@@ -363,6 +741,37 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 
 **Câu trình bày:** Lịch được lưu trên Firebase nhưng hiện do trình duyệt thực thi.
 
+**Code demo — text scope:**
+
+**File:** [web/src/App.tsx](web/src/App.tsx#L160)
+
+**Phạm vi:** `App — useEffect kiểm tra lịch ARM/DISARM`, dòng **160–179**.
+
+```typescript
+useEffect(() => {
+  if (!schedule.enabled || !userEmail) return;
+
+  const scheduleInterval = setInterval(() => {
+    const now = new Date();
+    const currentHHMM = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+
+    if (currentHHMM === lastScheduledMinuteRef.current) return;
+
+    if (currentHHMM === schedule.armTime && telemetry && !telemetry.armed) {
+      lastScheduledMinuteRef.current = currentHHMM;
+      FirebaseClient.setArmed(true, "Lịch trình tự động");
+    } else if (currentHHMM === schedule.disarmTime && telemetry && telemetry.armed) {
+      lastScheduledMinuteRef.current = currentHHMM;
+      FirebaseClient.setArmed(false, "Lịch trình tự động");
+    }
+  }, 10000);
+
+  return () => clearInterval(scheduleInterval);
+}, [schedule, telemetry, userEmail]);
+```
+
+**Ý cần trình bày:** Lịch chạy ở trình duyệt đang mở, không phải bộ hẹn giờ tự trị trên ESP32.
+
 **Nguồn đối chiếu:** S3, S4
 
 ## UC15 — Mất kết nối và tự phục hồi
@@ -388,6 +797,31 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 **Điều kiện demo:** Cần phối hợp người giữ thiết bị; dữ liệu Offline trên web không chứng minh được nguyên nhân.
 
 **Câu trình bày:** Mất Internet vẫn có thể báo động tại chỗ; mất điện thì cần nguồn dự phòng mới tiếp tục chạy được.
+
+**Code demo — text scope:**
+
+**File:** [web/src/App.tsx](web/src/App.tsx#L141)
+
+**Phạm vi:** `App — bộ kiểm tra heartbeat`, dòng **141–154**.
+
+```typescript
+const interval = setInterval(() => {
+  const elapsed = Math.floor((Date.now() - lastArrivalRef.current) / 1000);
+  setSecondsAgo(elapsed);
+
+  // Nếu quá 15 giây không có tin mới từ ESP32 -> đánh dấu OFFLINE và xóa trạng thái đóng băng
+  if (elapsed > OFFLINE_TIMEOUT_S) {
+    setTelemetry((prev) => prev ? {
+      ...prev,
+      status: "OFFLINE",
+      pirDetected: false,
+      alarm: false
+    } : null);
+  }
+}, 1000);
+```
+
+**Ý cần trình bày:** Web đổi Offline khi dữ liệu quá hạn; không suy ra ESP32 mất điện hay đã tắt bảo vệ chỉ từ nhãn Offline.
 
 **Nguồn đối chiếu:** S1–S5
 
@@ -415,6 +849,61 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 
 **Câu trình bày:** Tab sự cố là nhật ký chi tiết có giới hạn tải; không đánh đồng với báo cáo tổng hợp cả kỳ.
 
+**Code demo — text scope:**
+
+**File:** [web/src/components/AlertsList.tsx](web/src/components/AlertsList.tsx#L100)
+
+**Phạm vi:** `AlertsList — filteredAlerts`, dòng **100–123**.
+
+```typescript
+const filteredAlerts = useMemo(() => {
+  return alerts.filter((item) => {
+    if (filterSensor !== "ALL") {
+      const source = (item.alertSource || "").toUpperCase();
+      if (filterSensor === "PIR+SONAR" && !source.includes("+")) return false;
+      if (filterSensor === "PIR" && source !== "PIR") return false;
+      if (filterSensor === "SONAR" && source !== "SONAR") return false;
+    }
+
+    const itemDate = new Date(item.timestamp);
+    if (effectiveFilterStart) {
+      const start = new Date(effectiveFilterStart);
+      start.setHours(0, 0, 0, 0);
+      if (itemDate < start) return false;
+    }
+    if (effectiveFilterEnd) {
+      const end = new Date(effectiveFilterEnd);
+      end.setHours(23, 59, 59, 999);
+      if (itemDate > end) return false;
+    }
+
+    return true;
+  });
+}, [alerts, filterSensor, effectiveFilterStart, effectiveFilterEnd]);
+```
+
+**Ý cần trình bày:** Lọc nguồn cảm biến và thời gian trên tập cảnh báo đã tải.
+
+**File:** [web/src/components/AlertsList.tsx](web/src/components/AlertsList.tsx#L170)
+
+**Phạm vi:** `handleExportCSV() — tạo và tải file`, dòng **170–180**.
+
+```typescript
+const csvContent = "\uFEFF" + [headers.join(","), ...rows.map((r) => r.join(","))].join("\r\n");
+const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+const url = URL.createObjectURL(blob);
+const link = document.createElement("a");
+const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+link.href = url;
+link.setAttribute("download", `nhat_ky_dot_nhap_${dateStr}.csv`);
+document.body.appendChild(link);
+link.click();
+document.body.removeChild(link);
+URL.revokeObjectURL(url);
+```
+
+**Ý cần trình bày:** Xuất dữ liệu đã lọc bằng Blob; không phải gọi API tạo báo cáo phía server.
+
 **Nguồn đối chiếu:** S4, S6
 
 ## UC17 — Thống kê lưu lượng và báo cáo theo ngày
@@ -440,6 +929,36 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 **Điều kiện demo:** Demo được bằng thống kê đã có; tạo số mới cần telemetry và phiên web hoạt động.
 
 **Câu trình bày:** Đây là số lượt thông báo mà web ghi nhận, chưa phải bộ đếm người độc lập ở phần cứng.
+
+**Code demo — text scope:**
+
+**File:** [web/src/lib/firebaseClient.ts](web/src/lib/firebaseClient.ts#L355)
+
+**Phạm vi:** `FirebaseClient.subscribeDailyStatsRange()`, dòng **355–373**.
+
+```typescript
+public static subscribeDailyStatsRange(
+  startKey: string,
+  endKey: string,
+  callback: (data: DailyStatsMap) => void
+): () => void {
+  const statsQuery = query(
+    ref(db, "stats/daily"),
+    orderByKey(),
+    startAt(startKey),
+    endAt(endKey)
+  );
+  return onValue(statsQuery, (snapshot) => {
+    if (snapshot.exists()) {
+      callback(snapshot.val() as DailyStatsMap);
+    } else {
+      callback({});
+    }
+  });
+}
+```
+
+**Ý cần trình bày:** Lấy node ngày theo khoảng khóa YYYY-MM-DD; có code không đồng nghĩa báo cáo hiện đã tải thành công.
 
 **Nguồn đối chiếu:** S4–S6
 
@@ -467,6 +986,44 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 
 **Câu trình bày:** CSV dùng để xử lý tiếp số liệu; PDF dùng để giữ bản trình bày dễ đọc.
 
+**Code demo — text scope:**
+
+**File:** [web/src/components/AlertsList.tsx](web/src/components/AlertsList.tsx#L383)
+
+**Phạm vi:** `handleExportDailyReportCSV() — điều kiện và header`, dòng **383–397**.
+
+```typescript
+const handleExportDailyReportCSV = () => {
+  if (dailyReportMetrics.dayRows.length === 0) return;
+
+  const headers = [
+    "Ngày (YYYY-MM-DD)",
+    "Tổng lượt phát hiện",
+    "Người đi ngang (Passby)",
+    "Cảnh báo đột nhập (Alert)",
+    "Tỷ lệ cảnh báo (%)",
+    "Cảm biến PIR",
+    "Cảm biến Sonar",
+    "Cả hai (PIR+Sonar)",
+    "Khung giờ cao điểm",
+    "Lượt giờ cao điểm"
+  ];
+```
+
+**Ý cần trình bày:** Đây là đầu hàm; phần tạo rows và Blob nằm tiếp bên dưới, không phải toàn bộ luồng xuất CSV.
+
+**File:** [web/src/components/AlertsList.tsx](web/src/components/AlertsList.tsx#L425)
+
+**Phạm vi:** `handlePrintPDF()`, dòng **425–427**.
+
+```typescript
+const handlePrintPDF = () => {
+  window.print();
+};
+```
+
+**Ý cần trình bày:** window.print mở hộp thoại in; người dùng chọn Save as PDF, không có server tự tạo file PDF.
+
 **Nguồn đối chiếu:** S6
 
 ## UC19 — Theo dõi nhật ký thao tác người dùng
@@ -492,6 +1049,30 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 
 **Câu trình bày:** Nhật ký sự cố ghi phát hiện; audit ghi thao tác người dùng. Hai loại phục vụ hai câu hỏi khác nhau.
 
+**Code demo — text scope:**
+
+**File:** [web/src/lib/firebaseClient.ts](web/src/lib/firebaseClient.ts#L196)
+
+**Phạm vi:** `FirebaseClient.logAudit()`, dòng **196–208**.
+
+```typescript
+public static async logAudit(userEmail: string, action: AuditLogItem["action"], detail: string): Promise<void> {
+  try {
+    const auditRef = ref(db, "security/auditLogs");
+    await push(auditRef, {
+      timestamp: Date.now(),
+      userEmail,
+      action,
+      detail
+    });
+  } catch (e) {
+    console.warn("Ghi nhật ký audit thất bại:", e);
+  }
+}
+```
+
+**Ý cần trình bày:** Audit lưu người dùng, hành động, chi tiết và timestamp; lỗi ghi audit được catch, không tự chứng minh cơ cấu đã thực thi.
+
 **Nguồn đối chiếu:** S4, S6
 
 ## UC20 — Dọn nhật ký sự cố cũ
@@ -516,6 +1097,39 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 **Điều kiện demo:** Chỉ giải thích khi chưa có quyền/môi trường thử phù hợp; đây là thao tác xóa dữ liệu.
 
 **Câu trình bày:** Giao diện có nút dọn dữ liệu, nhưng bộ quyền hiện tại còn chặn thao tác xóa.
+
+**Code demo — text scope:**
+
+**File:** [web/src/lib/firebaseClient.ts](web/src/lib/firebaseClient.ts#L379)
+
+**Phạm vi:** `FirebaseClient.purgeOldAlerts()`, dòng **379–400**.
+
+```typescript
+public static async purgeOldAlerts(daysOlderThan: number = 30, userEmail?: string): Promise<number> {
+  const cutoffTime = Date.now() - daysOlderThan * 24 * 60 * 60 * 1000;
+  const alertsQuery = query(ref(db, "security/alerts"), orderByChild("timestamp"));
+  const snapshot = await get(alertsQuery);
+  if (!snapshot.exists()) return 0;
+
+  const val = snapshot.val();
+  let deletedCount = 0;
+  const updates: Record<string, null> = {};
+  for (const key of Object.keys(val)) {
+    if (val[key].timestamp && val[key].timestamp < cutoffTime) {
+      updates[`security/alerts/${key}`] = null;
+      deletedCount++;
+    }
+  }
+  if (deletedCount > 0) {
+    await update(ref(db), updates);
+    if (userEmail) {
+      await this.logAudit(userEmail, "UPDATE_CONFIG", `Dọn dẹp ${deletedCount} nhật ký chi tiết cũ hơn ${daysOlderThan} ngày`);
+    }
+  }
+  return deletedCount;
+```
+
+**Ý cần trình bày:** Giá trị null trong update xóa node. Chỉ đọc code khi demo; không chạy thao tác xóa trên dữ liệu thật.
 
 **Nguồn đối chiếu:** S4, S6, S7
 
@@ -543,6 +1157,39 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 
 **Câu trình bày:** Firebase xử lý realtime; Azure giữ bản sao, và GitHub Actions là bên chuyển dữ liệu.
 
+**Code demo — text scope:**
+
+**File:** [.github/workflows/backup-alerts.yml](.github/workflows/backup-alerts.yml#L3)
+
+**Phạm vi:** `on — lịch và chạy thủ công`, dòng **3–6**.
+
+```yaml
+on:
+  schedule:
+    - cron: "0 18 * * *" # Chay tu dong luc 01:00 sang gio Viet Nam (UTC+7) moi dem
+  workflow_dispatch:     # Cho phep bam chay thu cong tren giao dien GitHub Actions
+```
+
+**Ý cần trình bày:** Cron dùng UTC; workflow_dispatch cho phép chạy thủ công, không cần kích hoạt thật khi trình bày.
+
+**File:** [.github/workflows/backup-alerts.yml](.github/workflows/backup-alerts.yml#L13)
+
+**Phạm vi:** `jobs.backup.steps[0].run — fetch và upload`, dòng **13–21**.
+
+```yaml
+run: |
+  curl -sf "https://${{ secrets.FIREBASE_HOST }}/security/alerts.json?auth=${{ secrets.FIREBASE_AUTH }}" -o alerts.json
+  F="backup_$(date -u +%Y%m%d_%H%M%S).json"
+  curl -sf -X PUT \
+    -H "x-ms-blob-type: BlockBlob" \
+    -H "Content-Type: application/json" \
+    --data-binary @alerts.json \
+    "${{ secrets.AZURE_BLOB_URL }}/$F?${{ secrets.AZURE_SAS }}"
+  echo "Successfully backed up $F to Azure Blob Storage"
+```
+
+**Ý cần trình bày:** Các biểu thức secrets chỉ là tên biến, không chứa key thật. Log upload thành công chưa thay thế việc mở JSON đối chiếu.
+
 **Nguồn đối chiếu:** S8
 
 ## UC22 — Kiểm tra quyền và dữ liệu hợp lệ
@@ -568,6 +1215,36 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 **Điều kiện demo:** Có thể giải thích bằng rules; thử trên môi trường phù hợp, không cần mạch để kiểm tra quyền người dùng.
 
 **Câu trình bày:** Ẩn nút trên giao diện chưa đủ; quyền thật được quyết định ở Firebase Rules.
+
+**Code demo — text scope:**
+
+**File:** [database.rules.json](database.rules.json#L3)
+
+**Phạm vi:** `rules.security — quyền control/config`, dòng **3–21**.
+
+```json
+"security": {
+  ".read": "auth != null",
+  "control": {
+    ".write": "auth != null",
+    "armed": { ".validate": "newData.isBoolean()" },
+    "doorLocked": { ".validate": "newData.isBoolean()" },
+    "silenceAlarm": { ".validate": "newData.isBoolean()" },
+    "cmdId": { ".validate": "newData.isNumber()" },
+    "lastUpdated": { ".validate": "newData.isNumber()" }
+  },
+  "config": {
+    ".write": "auth != null",
+    "thresholdCm": {
+      ".validate": "newData.isNumber() && newData.val() >= 5 && newData.val() <= 100"
+    },
+    "telemetryIntervalMs": {
+      ".validate": "newData.isNumber() && newData.val() >= 500 && newData.val() <= 60000"
+    },
+    "lastUpdated": { ".validate": "newData.isNumber()" }
+```
+
+**Ý cần trình bày:** Đây là trích đoạn JSON lồng trong rules, không phải file JSON độc lập. auth != null chưa phân vai trò theo UID; ngưỡng/telemetry có kiểm tra kiểu và giới hạn.
 
 **Nguồn đối chiếu:** S1, S3, S7
 
@@ -595,6 +1272,27 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 
 **Câu trình bày:** ESP32 POST trực tiếp sự kiện sang logic-chongtrom-alert; Azure chạy workflow gửi email, độc lập luồng sao lưu Blob.
 
+**Code demo — text scope:**
+
+**File:** [src/main.cpp](src/main.cpp#L713)
+
+**Phạm vi:** `sendAzureWebhookEmail() — serialize và POST`, dòng **713–722**.
+
+```cpp
+String body;
+serializeJson(doc, body);
+
+const int httpCode = http.POST(body);
+if (httpCode >= 200 && httpCode < 300) {
+    Serial.printf("[AZURE-MAIL] Da gui email [%s] thanh cong! (HTTP %d)\n", ev.eventType, httpCode);
+} else {
+    Serial.printf("[AZURE-MAIL] Loi gui webhook Logic Apps (HTTP %d): %s\n", httpCode, http.errorToString(httpCode).c_str());
+}
+http.end();
+```
+
+**Ý cần trình bày:** HTTP 2xx chỉ xác nhận request được nhận; phải xem run history và thư thực nhận để xác nhận toàn tuyến.
+
 **Nguồn đối chiếu:** S1, S2, S10, S11
 
 ## UC24 — Nhận cảnh báo qua Telegram
@@ -620,6 +1318,26 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 **Điều kiện demo:** Cần ESP32 Online và chat nhận tin; nhờ thành viên giữ mạch tạo sự kiện. Ảnh chat minh chứng cần che thông tin riêng.
 
 **Câu trình bày:** Telegram nhận cảnh báo trực tiếp từ ESP32, kể cả một số thông báo khi hệ thống DISARM.
+
+**Code demo — text scope:**
+
+**File:** [src/main.cpp](src/main.cpp#L909)
+
+**Phạm vi:** `networkTask() — phân phối alertQueue`, dòng **909–917**.
+
+```cpp
+AlertEvent ev;
+if (xQueueReceive(alertQueue, &ev, 0) == pdTRUE) {
+    if (ev.pushFirebase) {
+        sendFirebaseAlert(fbHttp, ev);
+        Serial.printf("[FIREBASE-CORE0] Da gui canh bao dot nhap [%s] len Cloud Realtime!\n", ev.sensor);
+    }
+    sendTelegramAlert(ev);
+    sendAzureWebhookEmail(ev);
+}
+```
+
+**Ý cần trình bày:** Firebase, Telegram và webhook là các bước tuần tự; mỗi bước có thể có kết quả khác nhau.
 
 **Nguồn đối chiếu:** S1, S2, S11
 
@@ -647,6 +1365,37 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 
 **Câu trình bày:** Dùng /status để xem nhanh trạng thái; /help và /start hiển thị danh sách lệnh.
 
+**Code demo — text scope:**
+
+**File:** [src/main.cpp](src/main.cpp#L819)
+
+**Phạm vi:** `pollTelegramCommands() — kiểm tra chat và /status`, dòng **819–838**.
+
+```cpp
+const String fromChatId = item["message"]["chat"]["id"].as<String>();
+String cmd = item["message"]["text"] | "";
+cmd.trim();
+cmd.toLowerCase();
+if (fromChatId != allowedChatId || cmd.length() == 0) return;
+
+Serial.printf("[TELEGRAM-CMD] Nhan lenh: %s\n", cmd.c_str());
+
+if (cmd.startsWith("/status")) {
+    const SharedState s = snapshot();
+    const String distStr = (s.distanceCm >= 0) ? (String(s.distanceCm, 1) + " cm") : "Ngoài tầm đo";
+    String reply = "📊 TRẠNG THÁI HỆ THỐNG AN NINH\n";
+    reply += "• Chế độ: " + String(s.armed ? "🛡️ ARMED (Đang bảo vệ)" : "🔓 DISARMED (Tự mở cửa)") + "\n";
+    reply += "• Chốt cửa: " + String(s.doorLocked ? "🔒 ĐÃ KHÓA (0°)" : "🔓 ĐANG MỞ (160°)") + "\n";
+    reply += "• Báo động: " + String(s.alarm ? "🚨 ĐANG HÚ CÒI!" : "✅ Yên tĩnh") + "\n";
+    reply += "• PIR: " + String(s.pir ? "⚠️ Có chuyển động" : "Bình thường") + "\n";
+    reply += "• Cự ly: " + distStr + " (Ngưỡng < " + String(s.thresholdCm) + " cm)\n";
+    reply += "• Wi-Fi: " + WiFi.localIP().toString() + " (" + String(WiFi.RSSI()) + " dBm)\n";
+    reply += "• Giờ: " + getFormattedTimeVN();
+    sendTelegramMessage(reply);
+```
+
+**Ý cần trình bày:** Chỉ chat ID cấu hình được xử lý; trạng thái trả về là snapshot phần mềm, chưa xác nhận chốt cơ khí.
+
 **Nguồn đối chiếu:** S1, S11
 
 ## UC26 — Bật và tắt bảo vệ qua Telegram
@@ -672,6 +1421,23 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 **Điều kiện demo:** Cần ESP32 Online; quan sát chế độ và chốt thật, không chỉ tin nhắn xác nhận.
 
 **Câu trình bày:** /arm bật bảo vệ; /disarm tắt bảo vệ và còi. Trong code hiện tại, cả hai đều gửi yêu cầu khóa chốt.
+
+**Code demo — text scope:**
+
+**File:** [src/main.cpp](src/main.cpp#L839)
+
+**Phạm vi:** `pollTelegramCommands() — /arm và /disarm`, dòng **839–844**.
+
+```cpp
+} else if (cmd.startsWith("/arm")) {
+    setArmed(true);
+    sendTelegramMessage("🛡️ Đã BẬT bảo vệ (ARMED) và khóa chốt cửa!");
+} else if (cmd.startsWith("/disarm")) {
+    setArmed(false);
+    sendTelegramMessage("🔓 Đã TẮT bảo vệ (DISARMED) và tắt còi!");
+```
+
+**Ý cần trình bày:** Trích nhánh else-if trong hàm; setArmed(false) còn yêu cầu khóa chốt, không đồng nhất với web DISARM gửi thêm mở chốt.
 
 **Nguồn đối chiếu:** S1, S11
 
@@ -699,6 +1465,23 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 
 **Câu trình bày:** Lệnh khóa/mở chốt độc lập với bật/tắt bảo vệ, nên phải kiểm tra chế độ trước khi mở.
 
+**Code demo — text scope:**
+
+**File:** [src/main.cpp](src/main.cpp#L845)
+
+**Phạm vi:** `pollTelegramCommands() — /lock và /unlock`, dòng **845–850**.
+
+```cpp
+} else if (cmd.startsWith("/lock")) {
+    requestLockState(true);
+    sendTelegramMessage("🔒 Đã gửi lệnh KHÓA chốt cửa (0°)!");
+} else if (cmd.startsWith("/unlock")) {
+    requestLockState(false);
+    sendTelegramMessage("🔓 Đã gửi lệnh MỞ chốt cửa (160°)!");
+```
+
+**Ý cần trình bày:** Chỉ yêu cầu vị trí servo, không đổi armed; tin bot không phải cảm biến xác nhận chốt.
+
 **Nguồn đối chiếu:** S1, S11
 
 ## UC28 — Tắt còi qua Telegram
@@ -724,5 +1507,19 @@ S1: src/main.cpp. S2: include/Config.h. S3–S9: tài liệu/nguồn web, Fireba
 **Điều kiện demo:** Cần thiết bị Online đang báo động để chứng minh còi thật ngừng.
 
 **Câu trình bày:** /silence tắt còi và hoãn báo động 10 giây; không tắt bảo vệ hoặc các kênh thông báo.
+
+**Code demo — text scope:**
+
+**File:** [src/main.cpp](src/main.cpp#L851)
+
+**Phạm vi:** `pollTelegramCommands() — /silence`, dòng **851–853**.
+
+```cpp
+} else if (cmd.startsWith("/silence")) {
+    silenceAlarm();
+    sendTelegramMessage("🔇 Đã TẮT còi báo động!");
+```
+
+**Ý cần trình bày:** Nhánh gọi silenceAlarm; tham khảo code hàm này ở UC11 để giải thích khoảng hoãn và việc giữ nguyên armed.
 
 **Nguồn đối chiếu:** S1, S2, S11
